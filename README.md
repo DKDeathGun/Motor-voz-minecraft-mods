@@ -6,17 +6,17 @@ O CurseForge não aceita arquivos `.exe` dentro dos mods. Por isso este pacote f
 
 *English: GPU (Vulkan/CUDA) speech-recognition helper used by my voice-enabled Minecraft mods. Shipped here because CurseForge forbids executables inside mod jars. Mods download it on demand and verify every file's SHA-256 against a list embedded in the mod before running anything.*
 
-## Conteúdo do pacote (`motor-voz-gpu-1.zip`)
+## Conteúdo do pacote (`motor-voz-gpu-2.zip`)
 
 | Arquivo | SHA-256 | Origem |
 |---|---|---|
-| `vulkan/motor-voz.exe` | `967652f5ac9991741e7b2ca5ab86f17fef1c65f66a66873e83eca3b827900fef` | compilado de `src/motor-voz-vulkan.c` (build antigo, local) |
+| `vulkan/motor-voz.exe` | `9f64140e8d957000601a4edca903413e7a41f05de10cf7340a4c9f4f83c06e8f` | compilado pelo GitHub Actions de `src/motor-voz-vulkan.c` |
 | `vulkan/whisper.dll` | `b35d82e2c122e4ecd05821b99e04ac00dac2b23ad40dfe7a26fc3e5195f192a0` | Whisper.net.Runtime.Vulkan 1.8.1 (NuGet) |
 | `vulkan/ggml-whisper.dll` | `76c3a0b796ff61fcaa239718d4cd51c995bc36803de727dbbf7c46f4386dab7b` | Whisper.net.Runtime.Vulkan 1.8.1 (NuGet) |
 | `vulkan/ggml-base-whisper.dll` | `edb3af5a5afeeb3a2580c43c2c4605e19e8816a5d8065a6daa4d2718dea5e4a2` | Whisper.net.Runtime.Vulkan 1.8.1 (NuGet) |
 | `vulkan/ggml-cpu-whisper.dll` | `5db78e672c46f4e688ea94cdf0adc5463a659fd58da31d1e497a861e4c3f079d` | Whisper.net.Runtime.Vulkan 1.8.1 (NuGet) |
 | `vulkan/ggml-vulkan-whisper.dll` | `086d61d6007edd0677349fffa460bffa855d9838876e35e8e3d93559c744494f` | Whisper.net.Runtime.Vulkan 1.8.1 (NuGet) |
-| `cuda/motor-voz.exe` | `fcc44d4ace8d688ed6235e80106811a24af48382ff285a522a801323131f031d` | compilado de `src/motor-voz-cuda.c` (build antigo, local) |
+| `cuda/motor-voz.exe` | `ba55260cb2a2c17972514876fe08ac8e08b7089c05b724747da76021419858e7` | compilado pelo GitHub Actions de `src/motor-voz-cuda.c` |
 | `licenses/*` | — | licenças das dependências |
 
 As DLLs do **CUDA** não fazem parte deste pacote. Os mods as baixam do release oficial do whisper.cpp:
@@ -38,7 +38,7 @@ O programa não acessa a rede, não abre outros programas e só importa `KERNEL3
 
 O pacote é gerado pelo **GitHub Actions** (`.github/workflows/build.yml`), nos servidores do GitHub, só a partir de fontes públicas:
 
-1. Compila `src/motor-voz-vulkan.c` e `src/motor-voz-cuda.c` com GCC (MSYS2 UCRT64), usando o `whisper.h` oficial do whisper.cpp (v1.8.1 para Vulkan, v1.8.2 para CUDA).
+1. Compila `src/motor-voz-vulkan.c` e `src/motor-voz-cuda.c` com GCC (MSYS2 UCRT64), usando o `whisper.h` oficial do whisper.cpp (Vulkan: commit [`6e7629b`](https://github.com/ggml-org/whisper.cpp/tree/6e7629b14680e6c958fef96cdea602306c0f7433), o mesmo submódulo usado pelo Whisper.net 1.8.1; CUDA: tag v1.8.2). O cabeçalho precisa bater exatamente com as DLLs, porque as structs de parâmetros são passadas por valor.
 2. Baixa as DLLs do Vulkan do pacote NuGet oficial Whisper.net.Runtime.Vulkan 1.8.1 e confere o SHA-256 de cada uma.
 3. Confere que os executáveis não referenciam funções de rede nem de abrir programas.
 4. Publica a Release com o zip, a lista `SHA256SUMS.txt` e uma **atestação de procedência assinada**.
@@ -46,7 +46,7 @@ O pacote é gerado pelo **GitHub Actions** (`.github/workflows/build.yml`), nos 
 Qualquer pessoa pode confirmar que o zip saiu desse processo:
 
 ```
-gh attestation verify motor-voz-gpu-1.zip --repo DKDeathGun/Motor-voz-minecraft-mods
+gh attestation verify motor-voz-gpu-2.zip --repo DKDeathGun/Motor-voz-minecraft-mods
 ```
 
 ## Publicar uma versão

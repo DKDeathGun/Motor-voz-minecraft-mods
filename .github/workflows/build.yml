@@ -21,7 +21,10 @@ permissions:
 
 env:
   # whisper.cpp headers must match the DLLs each launcher talks to (struct layouts are passed by value)
-  WHISPER_TAG_VULKAN: v1.8.1      # Whisper.net 1.8.1 runtime
+  # Whisper.net 1.8.1 is NOT built from the whisper.cpp v1.8.1 tag: its submodule points to commit 6e7629b (Mar 2025),
+  # whose whisper_full_params lacks carry_initial_prompt / VAD fields. Using the v1.8.1 header shifts every field after
+  # initial_prompt (language included) and the DLL silently transcribes nothing.
+  WHISPER_TAG_VULKAN: 6e7629b14680e6c958fef96cdea602306c0f7433   # whisper.cpp submodule of Whisper.net 1.8.1
   WHISPER_TAG_CUDA: v1.8.2        # official whisper.cpp cublas release used by the mods
   WHISPERNET_VERSION: 1.8.1
 
@@ -29,7 +32,7 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Set up GCC (MSYS2 UCRT64)
         uses: msys2/setup-msys2@v2
@@ -41,7 +44,8 @@ jobs:
         shell: pwsh
         run: |
           foreach ($tag in "${{ env.WHISPER_TAG_VULKAN }}", "${{ env.WHISPER_TAG_CUDA }}") {
-            Invoke-WebRequest "https://github.com/ggml-org/whisper.cpp/archive/refs/tags/$tag.zip" -OutFile "wcpp-$tag.zip"
+            $ref = if ($tag -match '^[0-9a-f]{40}$') { $tag } else { "refs/tags/$tag" }
+            Invoke-WebRequest "https://github.com/ggml-org/whisper.cpp/archive/$ref.zip" -OutFile "wcpp-$tag.zip"
             Expand-Archive "wcpp-$tag.zip" "hdr-$tag"
           }
 
@@ -104,11 +108,11 @@ jobs:
           Get-Content SHA256SUMS.txt
 
       - name: Attest build provenance
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v3
         with:
           subject-path: ${{ env.PACK }}
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: motor-voz-pack
           path: |
