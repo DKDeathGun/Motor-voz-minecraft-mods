@@ -1,0 +1,136 @@
+# Builds the motor-voz GPU pack entirely on GitHub's servers, from public sources only:
+#   - motor-voz.exe (Vulkan and CUDA) compiled from src/*.c with the official whisper.h headers
+#   - Vulkan DLLs taken from the official Whisper.net.Runtime.Vulkan NuGet package, checked by SHA-256
+# Every release carries a signed build-provenance attestation, so anyone can verify that the zip was produced
+# by this workflow from this repository:  gh attestation verify motor-voz-gpu-N.zip --repo DKDeathGun/Motor-voz-minecraft-mods
+#
+# Publishing a version: push a tag named gpu-N (e.g. gpu-2). Running it by hand (Actions > Run workflow)
+# only builds and uploads the zip as an artifact, without creating a release.
+
+name: build-gpu-pack
+
+on:
+  push:
+    tags: ['gpu-*']
+  workflow_dispatch:
+
+permissions:
+  contents: write       # create the release
+  id-token: write       # sign the provenance attestation
+  attestations: write
+
+env:
+  # whisper.cpp headers must match the DLLs each launcher talks to (struct layouts are passed by value)
+  WHISPER_TAG_VULKAN: v1.8.1      # Whisper.net 1.8.1 runtime
+  WHISPER_TAG_CUDA: v1.8.2        # official whisper.cpp cublas release used by the mods
+  WHISPERNET_VERSION: 1.8.1
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up GCC (MSYS2 UCRT64)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc
+
+      - name: Download whisper.cpp headers
+        shell: pwsh
+        run: |
+          foreach ($tag in "${{ env.WHISPER_TAG_VULKAN }}", "${{ env.WHISPER_TAG_CUDA }}") {
+            Invoke-WebRequest "https://github.com/ggml-org/whisper.cpp/archive/refs/tags/$tag.zip" -OutFile "wcpp-$tag.zip"
+            Expand-Archive "wcpp-$tag.zip" "hdr-$tag"
+          }
+
+      - name: Compile motor-voz.exe
+        shell: msys2 {0}
+        run: |
+          mkdir -p pack/vulkan pack/cuda
+          V=$(ls -d hdr-${{ env.WHISPER_TAG_VULKAN }}/*/)
+          C=$(ls -d hdr-${{ env.WHISPER_TAG_CUDA }}/*/)
+          gcc -O2 -s -o pack/vulkan/motor-voz.exe src/motor-voz-vulkan.c -I"$V/include" -I"$V/ggml/include"
+          gcc -O2 -s -o pack/cuda/motor-voz.exe   src/motor-voz-cuda.c   -I"$C/include" -I"$C/ggml/include"
+
+      - name: Fetch and verify the official Whisper.net Vulkan DLLs
+        shell: pwsh
+        run: |
+          $expected = @{
+            'whisper.dll'             = 'b35d82e2c122e4ecd05821b99e04ac00dac2b23ad40dfe7a26fc3e5195f192a0'
+            'ggml-whisper.dll'        = '76c3a0b796ff61fcaa239718d4cd51c995bc36803de727dbbf7c46f4386dab7b'
+            'ggml-base-whisper.dll'   = 'edb3af5a5afeeb3a2580c43c2c4605e19e8816a5d8065a6daa4d2718dea5e4a2'
+            'ggml-cpu-whisper.dll'    = '5db78e672c46f4e688ea94cdf0adc5463a659fd58da31d1e497a861e4c3f079d'
+            'ggml-vulkan-whisper.dll' = '086d61d6007edd0677349fffa460bffa855d9838876e35e8e3d93559c744494f'
+          }
+          Invoke-WebRequest "https://www.nuget.org/api/v2/package/Whisper.net.Runtime.Vulkan/${{ env.WHISPERNET_VERSION }}" -OutFile wnet.zip
+          Expand-Archive wnet.zip wnet
+          foreach ($n in $expected.Keys) {
+            $f = "wnet/build/win-x64/$n"
+            $h = (Get-FileHash $f -Algorithm SHA256).Hash.ToLower()
+            if ($h -ne $expected[$n]) { throw "SHA-256 mismatch for $n : $h" }
+            Copy-Item $f pack/vulkan/
+          }
+
+      - name: Check the launchers only import what they should
+        shell: pwsh
+        run: |
+          foreach ($exe in 'pack/vulkan/motor-voz.exe', 'pack/cuda/motor-voz.exe') {
+            $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe))
+            foreach ($bad in 'WS2_32', 'WININET', 'WINHTTP', 'URLMON', 'CreateProcess', 'ShellExecute', 'WinExec') {
+              if ($text -match $bad) { throw "$exe unexpectedly references $bad" }
+            }
+          }
+
+      - name: Package
+        shell: pwsh
+        run: |
+          Copy-Item licenses pack/licenses -Recurse
+          Copy-Item LICENSE pack/licenses/motor-voz.txt
+          $name = if ("${{ github.ref_type }}" -eq 'tag') { "motor-voz-${{ github.ref_name }}" } else { 'motor-voz-dev' }
+          Compress-Archive pack/* "$name.zip"
+          # Hash list for the release page, and ready-to-paste manifests for the mods
+          $lines = Get-ChildItem pack -Recurse -File | ForEach-Object {
+            "{0}  {1}" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower(), $_.FullName.Substring((Resolve-Path pack).Path.Length + 1).Replace('\', '/')
+          }
+          $lines += "{0}  {1}" -f (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower(), "$name.zip"
+          $lines | Set-Content SHA256SUMS.txt -Encoding utf8
+          foreach ($m in 'vulkan', 'cuda') {
+            Get-ChildItem "pack/$m" -File | ForEach-Object { "$($_.Name)=$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())" } |
+              Set-Content "$m.properties" -Encoding ascii
+          }
+          "PACK=$name.zip" >> $env:GITHUB_ENV
+          Get-Content SHA256SUMS.txt
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ env.PACK }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: motor-voz-pack
+          path: |
+            ${{ env.PACK }}
+            SHA256SUMS.txt
+            vulkan.properties
+            cuda.properties
+
+      - name: Create release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = @($env:PACK, 'SHA256SUMS.txt', 'vulkan.properties', 'cuda.properties')
+          # The release may already exist when the tag was created from the GitHub website (Releases > New release)
+          gh release view "${{ github.ref_name }}" *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload "${{ github.ref_name }}" @files --clobber
+          } else {
+            gh release create "${{ github.ref_name }}" @files `
+              --title "motor-voz ${{ github.ref_name }}" `
+              --notes "Compilado pelo GitHub Actions a partir deste repositório. Verifique com: gh attestation verify $env:PACK --repo ${{ github.repository }}"
+          }
+          exit 0
